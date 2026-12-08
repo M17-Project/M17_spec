@@ -124,7 +124,7 @@ draw=black]
 	\vhEntry{2.0.12}{18 Nov 2026}{N1ADJ}{Fixed ASCII values for slash and dot in the Callsign Alphabet table.{\newline}Corrected N1ADJ callsign in the 2.0.0 entry.}
 	\vhEntry{2.1.0}{18 Nov 2026}{SP5WWP}{New stream hash (SHA-256 hash) and Authentication Frame.}
 	\vhEntry{2.1.1}{19 Nov 2026}{N1ADJ}{Defined the LSF TYPE and META fields once for both modes, and allowed META data in Packet Mode.}
-	\vhEntry{2.2.0}{8 Dec 2026}{N1ADJ|SP5WWP}{Editorial fixes and clarifications: preamble length, Packet and BERT section slips, Extended addresses, convolutional encoder state, Golay parity and decoding, LICH codeword order, callsign decoding, PRBS9 initial state, data type specifier encoding.{\newline}Receiver behavior: lost stream frames, reserved TYPE values, transmissions without an EoT marker.{\newline}BERT resynchronization uses a sliding 128-bit window and a threshold of 25 errors.}
+	\vhEntry{2.2.0}{8 Dec 2026}{N1ADJ|SP5WWP}{Editorial fixes and clarifications: preamble length, Packet and BERT section slips, Extended addresses, convolutional encoder state, Golay parity and decoding, LICH codeword order, callsign decoding, PRBS9 initial state, data type specifier encoding.{\newline}Receiver behavior: lost stream frames, reserved TYPE values, transmissions without an EoT marker.{\newline}BERT resynchronization uses a sliding 128-bit window and a threshold of 25 errors.{\newline}Physical layer: deviation reference and calibration, RRC filter response, transmitter tolerances, polarity.}
 \end{versionhistory}
 
 \chapter{Licenses}
@@ -260,6 +260,7 @@ is sent first. For example, the four dibits contained in the byte \texttt{0xB4} 
 \end{table}
 
 \section{4FSK Generation}
+\label{sec:4fsk_generation}
 
 \begin{center}
 	\begin{figure}[H]
@@ -286,6 +287,10 @@ Dibits are converted to symbols. The symbol stream is upsampled to a series of i
 Upsampling by a factor of 10 is recommended (48000 samples/s).
 
 The root-raised-cosine filter should span at least 8 symbols (81 taps at the recommended upsample rate).
+
+The deviations in Table~\ref{tab:dibit_symbol_mapping} are those at the symbol centers after an ideal receive RRC filter. A transmitter is calibrated with the repeating symbol pattern +3, +3, -3, -3, which produces a 1.2~kHz tone of peak deviation 3394~Hz ($2400\sqrt{2}$) $\pm$10\%, measured with a frequency demodulator without de-emphasis.
+
+The magnitude response of the transmit and receive RRC filters, normalized to its value at 0~Hz, shall deviate by no more than 0.5~dB from the ideal RRC response ($\alpha = 0.5$, 4800 symbols/s) at any frequency from 0 to 2.4~kHz. From 4.8~kHz up to the Nyquist frequency, the response shall be at least 40~dB below its value at 0~Hz. Between 2.4 and 4.8~kHz the response is not constrained.
 
 \section{Transmission}
 
@@ -351,6 +356,17 @@ Every transmission ends with an End of Transmission (EoT) marker, a distinct sym
 Carrier-sense Multiple Access (CSMA) may be used to minimize collisions on a shared radio frequency by having the sender ensure the frequency is clear before transmitting. Higher layers (Data Link and Application) may require the use of CSMA, and may specify parameters other than the defaults.
 
 \href{https://en.wikipedia.org/wiki/Carrier-sense_multiple_access}{P-persistent} access is used with a default probability of p = 0.25 and default slot time of 40 ms.
+
+\section{Tolerances and Polarity}
+
+A transmitter shall meet the following tolerances:
+\begin{itemize}
+	\item carrier frequency: within $\pm$1~kHz of the nominal frequency,
+	\item symbol rate: 4800 symbols/s $\pm$100~ppm,
+	\item deviation: $\pm$10\%, measured as in \autoref{sec:4fsk_generation}.
+\end{itemize}
+
+The polarity is fixed: positive symbols (+1, +3) are positive frequency deviations, on transmit and on receive (Table~\ref{tab:dibit_symbol_mapping}). An implementation whose hardware inverts the baseband signal shall compensate for it, with a setting fixed at build time or determined from the hardware. A receiver cannot detect the polarity from the signal: inverting it turns the LSF Sync Burst into the Stream Sync Burst, and the Packet Sync Burst into the BERT Sync Burst.
 
 \section{Physical Layer Flow Summary}
 
