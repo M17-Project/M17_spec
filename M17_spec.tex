@@ -124,7 +124,7 @@ draw=black]
 	\vhEntry{2.0.12}{18 Nov 2026}{N1ADJ}{Fixed ASCII values for slash and dot in the Callsign Alphabet table.{\newline}Corrected N1ADJ callsign in the 2.0.0 entry.}
 	\vhEntry{2.1.0}{18 Nov 2026}{SP5WWP}{New stream hash (SHA-256 hash) and Authentication Frame.}
 	\vhEntry{2.1.1}{19 Nov 2026}{N1ADJ}{Defined the LSF TYPE and META fields once for both modes, and allowed META data in Packet Mode.}
-	\vhEntry{2.2.0}{8 Dec 2026}{N1ADJ|SP5WWP}{Editorial fixes and clarifications: preamble length, Packet and BERT section slips, Extended addresses, convolutional encoder state, Golay parity and decoding, LICH codeword order, callsign decoding, PRBS9 initial state, data type specifier encoding.{\newline}Receiver behavior: lost stream frames, reserved TYPE values, transmissions without an EoT marker.{\newline}BERT resynchronization uses a sliding 128-bit window and a threshold of 25 errors.{\newline}Physical layer: deviation reference and calibration, RRC filter response, transmitter tolerances, polarity.}
+	\vhEntry{2.2.0}{8 Dec 2026}{N1ADJ|SP5WWP}{Editorial fixes and clarifications: preamble length, Packet and BERT section slips, Extended addresses, convolutional encoder state, Golay parity and decoding, LICH codeword order, callsign decoding, PRBS9 initial state, data type specifier encoding.{\newline}Receiver behavior: lost stream frames, reserved TYPE values, transmissions without an EoT marker.{\newline}BERT resynchronization uses a sliding 128-bit window and a threshold of 25 errors.{\newline}Physical layer: deviation reference and calibration, RRC filter response, transmitter tolerances, polarity.{\newline}Callsign encoding: invalid characters and over-long callsigns are rejected, lowercase is uppercased, and \texttt{@ALL} is the BROADCAST address.}
 \end{versionhistory}
 
 \chapter{Licenses}
@@ -1855,7 +1855,7 @@ In order to define how encoding and decoding are done, here are 40 characters us
 		\hline
 		Value & Character & Name & ASCII & Note \\
 		\hline
-		0 & '\texttt{~}' & Space  & \texttt{0x20} & Also, any invalid character \\
+		0 & '\texttt{~}' & Space  & \texttt{0x20} & \\
 		1 - 26 & '\texttt{A}' - '\texttt{Z}' & Letter & \texttt{0x41} - \texttt{0x5A} & Uppercase \\
 		27 - 36 & '\texttt{0}' - '\texttt{9}' & Digit & \texttt{0x30} - \texttt{0x39} & Decimal \\
 		37 & '\texttt{-}' & Hyphen & \texttt{0x2D} & Dash \\
@@ -1883,6 +1883,10 @@ Here are some facts and rules about the encoding an address from a callsign:
 		Using this scheme, there are over 19 trillion 48-bit addresses that can't be encoded by nine characters from the above table. Only one of these non-encodable addresses ($2^{48}-1$) has a specified use.
 	\item
 		After the base-40 value is calculated, the final 6-byte address is the big endian encoded representation of the base-40 value. This is also called network byte order.
+	\item
+		An encoder shall convert lowercase letters to uppercase, and shall reject a callsign that contains a character not in the alphabet or is longer than nine characters.
+	\item
+		The string \texttt{@ALL} encodes to the BROADCAST address. Text forms for Extended addresses are left to applications. They shall not be the same as \texttt{@ALL} or as any Standard callsign.
 \end{itemize}
 
 As an example, the address of \texttt{AB1CD} would be calculated as:
@@ -1923,7 +1927,7 @@ The BROADCAST address should only be used as a destination address. It means tha
 
 The Extended addresses can be used by applications for their own purposes and encoding/decoding algorithms for these addresses are left to the developer. The Reserved address is for future use.
 
-For Standard addresses, the following encoding and decoding examples written in C will not treat the BROADCAST address. This is an implementation detail left to the developers.
+The following encoding and decoding examples written in C handle Standard addresses only. They do not handle the BROADCAST address (\texttt{@ALL}), Extended addresses, or the rejection of invalid input.
 
 \pagebreak
 
