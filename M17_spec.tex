@@ -124,7 +124,7 @@ draw=black]
 	\vhEntry{2.0.12}{18 Nov 2026}{N1ADJ}{Fixed ASCII values for slash and dot in the Callsign Alphabet table.{\newline}Corrected N1ADJ callsign in the 2.0.0 entry.}
 	\vhEntry{2.1.0}{18 Nov 2026}{SP5WWP}{New stream hash (SHA-256 hash) and Authentication Frame.}
 	\vhEntry{2.1.1}{19 Nov 2026}{N1ADJ}{Defined the LSF TYPE and META fields once for both modes, and allowed META data in Packet Mode.}
-	\vhEntry{2.2.0}{8 Dec 2026}{N1ADJ|SP5WWP}{Editorial fixes and clarifications: preamble length, Packet and BERT section slips, Extended addresses, convolutional encoder state, Golay parity and decoding, LICH codeword order, callsign decoding, PRBS9 initial state, data type specifier encoding.{\newline}Receiver behavior: lost stream frames, reserved TYPE values, transmissions without an EoT marker.}
+	\vhEntry{2.2.0}{8 Dec 2026}{N1ADJ|SP5WWP}{Editorial fixes and clarifications: preamble length, Packet and BERT section slips, Extended addresses, convolutional encoder state, Golay parity and decoding, LICH codeword order, callsign decoding, PRBS9 initial state, data type specifier encoding.{\newline}Receiver behavior: lost stream frames, reserved TYPE values, transmissions without an EoT marker.{\newline}BERT resynchronization uses a sliding 128-bit window and a threshold of 25 errors.}
 \end{versionhistory}
 
 \chapter{Licenses}
@@ -2483,7 +2483,7 @@ After synchronization, BERT mode switches to error-counting mode, where the rece
 
 \subsection{Resynchronization}
 
-The receiver must keep track of the number of bit errors over a period of 128 bits. If more than 18 bit errors occur, the synchronization process starts anew. This is necessary in the case of missed frames or other serious synchronization issues.
+The receiver shall count the bit errors among the last 128 bits compared since synchronization (a sliding window, updated with each bit). When this count reaches 25, the synchronization process starts anew. This is necessary in the case of missed frames or other serious synchronization issues.
 
 Bits received and errors which occur during resynchronization are not counted towards the bit error rate.
 
