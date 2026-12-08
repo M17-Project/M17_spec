@@ -124,6 +124,7 @@ draw=black]
 	\vhEntry{2.0.12}{18 Nov 2026}{N1ADJ}{Fixed ASCII values for slash and dot in the Callsign Alphabet table.{\newline}Corrected N1ADJ callsign in the 2.0.0 entry.}
 	\vhEntry{2.1.0}{18 Nov 2026}{SP5WWP}{New stream hash (SHA-256 hash) and Authentication Frame.}
 	\vhEntry{2.1.1}{19 Nov 2026}{N1ADJ}{Defined the LSF TYPE and META fields once for both modes, and allowed META data in Packet Mode.}
+	\vhEntry{2.2.0}{8 Dec 2026}{N1ADJ|SP5WWP}{Editorial fixes and clarifications: preamble length, Packet and BERT section slips, Extended addresses, convolutional encoder state, Golay parity and decoding, LICH codeword order, callsign decoding, PRBS9 initial state, data type specifier encoding.}
 \end{versionhistory}
 
 \chapter{Licenses}
@@ -298,9 +299,9 @@ A complete transmission shall consist of a Preamble, a Synchronization Burst, Pa
 		hlines,
 	}
 		PREAMBLE & SYNC BURST & PAYLOAD & EoT \\
-		384 bits & 16 bits & multiples of 2 bits & 384 bits \\
-		192 symbols & 8 symbols & multiples of 1 symbol & 192 symbols \\
-		40 ms & & & 40 ms \\
+		$\geq$ 384 bits & 16 bits & multiples of 2 bits & 384 bits \\
+		$\geq$ 192 symbols & 8 symbols & multiples of 1 symbol & 192 symbols \\
+		$\geq$ 40 ms & & & 40 ms \\
 	\end{tblr}
 	\caption{Physical Layer Transmission Structure}
 \end{table}
@@ -318,7 +319,7 @@ Transmissions may include more than one synchronization burst followed by a payl
 
 \subsection{Preamble}
 
-Every transmission shall start with a preamble, which shall consist of 40 ms (192 symbols) of alternating outer symbols (+3, -3) or (-3, +3), see \autoref{sec:sync_burst} for details. To ensure a zero crossing prior to a synchronization burst, the last symbol transmitted within the preamble shall be opposite the first symbol transmitted in the synchronization burst.
+Every transmission shall start with a preamble, which shall consist of at least 40 ms (192 symbols) of alternating outer symbols (+3, -3) or (-3, +3), see \autoref{sec:sync_burst} for details. To ensure a zero crossing prior to a synchronization burst, the last symbol transmitted within the preamble shall be opposite the first symbol transmitted in the synchronization burst.
 
 \subsection{Synchronization Burst}
 
@@ -698,7 +699,7 @@ The 40-bit chunks start from the beginning of the LSF.
 
 \paragraph{LICH Contents ECC/FEC}
 
-The 48-bit LICH Contents is partitioned into 4 12-bit parts and encoded using Golay (24, 12) code. This produces 96 encoded Type 2 bits that are fed into the Frame Combiner.
+The 48-bit LICH Contents is partitioned into 4 12-bit parts and encoded using Golay (24, 12) code. The most significant 12 bits form the first codeword, which is sent first, and so on; each codeword is sent most significant bit first. This produces 96 encoded Type 2 bits that are fed into the Frame Combiner.
 
 \paragraph{Stream Contents}
 
@@ -994,7 +995,7 @@ Within the Physical Layer, the 368 Type 4 bits are randomized and combined with 
 			\begin{tikzpicture}
 				\node (phy) [rectangle,fill=black!20] {Physical Layer};
 				\node (rand) [rectangle,draw,below of=phy,fill=white,yshift=1.5cm] {randomizer};
-				\node (pps) [rectangle,draw,below of=rand,fill=white,yshift=1cm] {prepend Stream Sync Burst};
+				\node (pps) [rectangle,draw,below of=rand,fill=white,yshift=1cm] {prepend Packet Sync Burst};
 				\node (plc) [rectangle,draw,below of=pps,fill=white] {Physical Layer Continues...};
 				\draw [-latex](rand) -- (pps);
 				\draw [-latex](pps) -- node [midway,fill=black!20] {384-bit Frame} (plc);
@@ -1036,7 +1037,7 @@ The primary purpose of defining a bit error rate testing standard for M17 is to 
 		}
 		PREAMBLE & BERT Sync Burst & BERT Frame  & ••• & BERT Sync Burst & BERT Frame & EoT \\
 	\end{tblr}
-	\caption{Packet Mode}
+	\caption{BERT Mode}
 \end{table}
 
 \subsection{BERT Frames}
@@ -1065,7 +1066,7 @@ Total: 197 Type 1 bits
 
 \paragraph{BERT Contents ECC/FEC}
 
-The 197 Type 1 bits of the Packet Contents along with 4 flush bits are convolutionally coded using a rate 1/2 coder with constraint K=5. 201 bits total are encoded resulting in 402 Type 2 bits.
+The 197 Type 1 bits of the BERT Contents along with 4 flush bits are convolutionally coded using a rate 1/2 coder with constraint K=5. 201 bits total are encoded resulting in 402 Type 2 bits.
 
 These bits are $P_2$ punctured to generate 369 bits, the last of which is discarded, resulting in 368 Type 3 bits.
 
@@ -1756,6 +1757,27 @@ Packets are sent using Packet Mode.
 
 Packets are composed of a 1..n byte data type specifier and up to $823-n$ bytes of payload data. The data type specifier is a variable-length encoding using the same format as UTF-8. The data type specifier must be between $0$ and $2^{21}-1$ which will occupy between 1 and 4 bytes when encoded. Values from 0 to 127 are identical to their encoded form.
 
+The UTF-8 bit layout applies to every value from $0$ to $2^{21}-1$, including values that UTF-8 itself excludes (\texttt{0xD800} to \texttt{0xDFFF} and above \texttt{0x10FFFF}). The shortest form shall be used, and a receiver shall treat a longer (overlong) form as invalid. Table~\ref{tab:data_type_specifier_examples} gives examples.
+
+\begin{table}[H]
+	\centering
+	\begin{tblr}{ll}
+		\hline
+		Value & Encoded bytes \\
+		\hline
+		\texttt{0x7F} & \texttt{7F} \\
+		\texttt{0x80} & \texttt{C2 80} \\
+		\texttt{0x7FF} & \texttt{DF BF} \\
+		\texttt{0x800} & \texttt{E0 A0 80} \\
+		\texttt{0xFFFF} & \texttt{EF BF BF} \\
+		\texttt{0x10000} & \texttt{F0 90 80 80} \\
+		\texttt{0x1FFFFF} & \texttt{F7 BF BF BF} \\
+		\hline[2px]
+	\end{tblr}
+	\caption{Data Type Specifier Encoding Examples}
+	\label{tab:data_type_specifier_examples}
+\end{table}
+
 The data type specifier can also be used as a protocol specifier. Table~\ref{tab:reserved_packet_protocols} lists the reserved protocol identifiers.
 
 \begin{table}[H]
@@ -1820,7 +1842,7 @@ Here are some facts and rules about the encoding an address from a callsign:
 	\item
 		A callsign is encoded backwards, from the last character to the first character. This means that the first character of the callsign is in the least significant bits of the address, while the last character is encode into the most significant bits of the address.
 	\item
-		Since the space character has a value of zero, trailing spaces will not affect the encoded value. For example the calculated address of \texttt{'ABC'} is the same as \texttt{'ABC~'}, or \texttt{'ABC~~~~~~'}. A callsign containing just one or more space characters encodes to an address of zero, and this address is reserved.
+		Since the space character has a value of zero, trailing spaces will not affect the encoded value. For example the calculated address of \texttt{'ABC'} is the same as \texttt{'ABC~'}, or \texttt{'ABC~~~~~~'}. A callsign containing just one or more space characters encodes to an address of zero, and this address is reserved. A decoder does not produce trailing spaces: decoding ends when the remaining value is zero.
 	\item
 		If an uncoded address represents an amateur radio callsign it should be left-justified. That means that the first character will always be a digit or letter.
 	\item
@@ -1867,7 +1889,7 @@ Because $40^{9}$ is less than $2^{48}$, there are some 48-bit addresses that can
 
 The BROADCAST address should only be used as a destination address. It means that the M17 stream or packet is intended for any capable M17 receivers.
 
-The Reserved addresses can be used by applications for their own purposes and encoding/decoding algorithms for these addresses are left to the developer.
+The Extended addresses can be used by applications for their own purposes and encoding/decoding algorithms for these addresses are left to the developer. The Reserved address is for future use.
 
 For Standard addresses, the following encoding and decoding examples written in C will not treat the BROADCAST address. This is an implementation detail left to the developers.
 
@@ -1992,7 +2014,10 @@ see \href{https://github.com/M17-Project/libm17}{https://github.com/M17-Project/
 \chapter{Convolutional Encoder} \label{convolutional_encoder}
 
 The convolutional code shall encode the input bit sequence after
-appending 4 tail bits at the end of the sequence. Rate of the coder is
+appending 4 tail bits at the end of the sequence. Each frame's sequence is
+encoded separately: the encoder's shift register shall hold all zeros before
+the first bit, and the 4 tail bits (called flush bits in the Data Link Layer)
+shall be zero, which returns the encoder to the all-zero state. Rate of the coder is
 R=½ with constraint length K=5. The encoder diagram and generating
 polynomials are shown below.
 
@@ -2012,7 +2037,9 @@ The output from the encoder must be read alternately.
 
 \chapter{Golay Encoder}
 
-The extended Golay(24,12) encoder uses generating polynomial \emph{g(x)} given below to generate the 11 check bits. The check bits and an additional parity bit are appended to the 12 bit data, resulting in a 24 bit codeword. The resulting code is systematic, meaning that the input data (message) is embedded in the codeword.
+The extended Golay(24,12) encoder uses generating polynomial \emph{g(x)} given below to generate the 11 check bits. The check bits and an additional even parity bit are appended to the 12 bit data, resulting in a 24 bit codeword with an even number of ones. The resulting code is systematic, meaning that the input data (message) is embedded in the codeword.
+
+The code corrects up to 3 bit errors in a codeword and detects 4. A decoder should report a word it cannot correct, rather than return a codeword 4 bits from the received word.
 
 $g(x) = x^{11} + x^{10} + x^6 + x^5 + x^4 + x^2 + 1$
 
@@ -2360,7 +2387,7 @@ The reason for this is that it allows for easier synchronization. This is equiva
 	};
 \end{lstlisting}
 
-The PRBS9 SHOULD be initialized with a state of 1.
+The PRBS9 SHOULD be initialized with cell 1 set to 1 and cells 2--9 set to 0. The first 32 output bits are then \texttt{0000 1000 1100 0010 0111 0010 1010 1100} (\texttt{0x08C272AC}).
 
 \section{PRBS Receiver}
 
