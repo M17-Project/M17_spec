@@ -124,7 +124,7 @@ draw=black]
 	\vhEntry{2.0.12}{18 Nov 2026}{N1ADJ}{Fixed ASCII values for slash and dot in the Callsign Alphabet table.{\newline}Corrected N1ADJ callsign in the 2.0.0 entry.}
 	\vhEntry{2.1.0}{18 Nov 2026}{SP5WWP}{New stream hash (SHA-256 hash) and Authentication Frame.}
 	\vhEntry{2.1.1}{19 Nov 2026}{N1ADJ}{Defined the LSF TYPE and META fields once for both modes, and allowed META data in Packet Mode.}
-	\vhEntry{2.2.0}{8 Dec 2026}{N1ADJ|SP5WWP}{Editorial fixes and clarifications: preamble length, Packet and BERT section slips, Extended addresses, convolutional encoder state, Golay parity and decoding, LICH codeword order, callsign decoding, PRBS9 initial state, data type specifier encoding.}
+	\vhEntry{2.2.0}{8 Dec 2026}{N1ADJ|SP5WWP}{Editorial fixes and clarifications: preamble length, Packet and BERT section slips, Extended addresses, convolutional encoder state, Golay parity and decoding, LICH codeword order, callsign decoding, PRBS9 initial state, data type specifier encoding.{\newline}Receiver behavior: lost stream frames, reserved TYPE values, transmissions without an EoT marker.}
 \end{versionhistory}
 
 \chapter{Licenses}
@@ -289,7 +289,7 @@ The root-raised-cosine filter should span at least 8 symbols (81 taps at the rec
 
 \section{Transmission}
 
-A complete transmission shall consist of a Preamble, a Synchronization Burst, Payload, and an End of Transmission marker.
+A complete transmission shall consist of a Preamble, a Synchronization Burst, Payload, and an End of Transmission marker. A receiver shall not require the End of Transmission marker to deliver what it has received.
 
 \begin{table}[H]
 	\centering
@@ -637,6 +637,8 @@ application.
 
 Following the LSF, one or more Stream Frames may be sent.
 
+A receiver ends a stream at the frame whose Frame Number has its most significant bit set, when it receives a new LSF, or when no stream frame has been received for 6 consecutive frame periods (240 ms, the length of one superframe), counted from the last frame received. A frame counts as received when its Stream Sync Burst is detected, even if its contents cannot be decoded. If a stream frame arrives before the stream times out, the stream continues, and its Frame Number shows how many frames were missed.
+
 \begin{table}[H]
 	\centering
 	\begin{tblr}{
@@ -922,7 +924,7 @@ Data starting with the first byte of the Packet Data, and  ending with 2 compute
 
 The Packet Frame Counter is reset to zero at the start of Packet Mode. For each Packet Frame where there is at least 1 byte remaining in the Packet Data after removing a 25-byte chunk, the EOF metadata bit is set to zero, the Packet Frame Counter value is inserted into the Packet Frame/Byte Counter metadata field, and the Packet Frame Counter is incremented afterwards.
 
-When there are no bytes remaining in the Packet Data after removing a 25-byte (or less) chunk, the EOF bit is set to one, the Packet Byte Counter is set to the number of valid bytes present in the current frame (1 to 25) and both fields are concatenated into the Packet Frame/Byte Counter metadata field. This results in a minimum of 1 to a maximum of 33 Packet Frames per transmission. Packet Mode is ended with an End of Transmission frame.
+When there are no bytes remaining in the Packet Data after removing a 25-byte (or less) chunk, the EOF bit is set to one, the Packet Byte Counter is set to the number of valid bytes present in the current frame (1 to 25) and both fields are concatenated into the Packet Frame/Byte Counter metadata field. This results in a minimum of 1 to a maximum of 33 Packet Frames per transmission. Packet Mode is ended with an End of Transmission frame. A packet whose last frame (EOF bit set) has been received and whose CRC is correct is complete, whether or not the End of Transmission marker is received.
 
 \begin{table}[H]
 	\centering
@@ -1260,7 +1262,15 @@ The meaning of the Encryption Subtype depends on the Encryption Type. When the E
 	\label{tab:lsf_type_usage}
 \end{table}
 
-Reserved bits shall be set to zero by the transmitter and ignored by the receiver.
+Reserved bits shall be set to zero by the transmitter and ignored by the receiver. They are never a reason to discard a transmission.
+
+Reserved \emph{values} of defined fields are handled as follows:
+\begin{itemize}
+	\item A receiver shall not play a stream as voice unless its Data Type is Voice or Voice+Data and the receiver supports the stream's Encryption Type and key length. A reserved Encryption Type or key length counts as unsupported. In a Voice+Data stream only the first 64 bits of each frame's payload are voice (Codec~2 at 1600 bit/s). A receiver that does not play a stream may still display its LSF.
+	\item A receiver shall not deliver the payload of a stream whose Encryption Type or key length it does not support as if it were unencrypted. Repeaters, gateways and reflectors may forward such a stream unchanged, but shall not change its Encryption Type.
+	\item When the Encryption Type is Scrambler or AES, the META field is not parsed as a META type. A receiver shall ignore the META field when the META type is reserved. An ignored META field does not stop reception.
+	\item A receiver shall discard a Packet Mode transmission whose Encryption Type is not None.
+\end{itemize}
 
 \subsubsection{Channel Access Number}
 
@@ -1594,6 +1604,10 @@ The timestamp occupies the most significant 32 bits of the counter, followed by 
 
 Stream Frames will contain chunked LSF contents (in the LICH field). The Stream Contents will include the incrementing 16-bit Frame Number, and 128 bits of data (unencrypted or encrypted).
 
+\subsection{Lost Frames}
+
+A receiver may replace a lost or uncorrectable voice frame with substitute audio, for example by repeating or fading out the previous frame, or by playing silence. This is often called packet loss concealment. Substitution applies only to voice payloads; in a Voice+Data stream, only to its voice half. A receiver shall not present a substitute frame as a received frame (e.g.\ to a relay, recorder or data consumer), and shall not start a stream from a frame it could not decode.
+
 \subsection{Digital Signatures}
 \label{sec:digital_signatures}
 M17 protocol provides a stream authentication method through the Elliptic Curve Digital Signature Algorithm (ECDSA, FIPS 186-5) with SHA-256 (FIPS 180-4) as the hash function. The curve used is $secp256r1$ (NIST P-256). Signature availability is signalled with the Signed Stream bit in the TYPE field. A signed stream ends with one Authentication Frame and 4 frames carrying the signature, so signature use reduces the maximum length of the stream by 5 frames.
@@ -1658,6 +1672,8 @@ At the receiver-side, $H$ is computed from the received stream frames and the Au
 \begin{quote}
 	\textbf{NOTE} The verification process will work if and only if all the data is received successfully (without transmission errors or dropped frames).
 \end{quote}
+
+If the stream ends before all 4 frames carrying the signature have been received, the receiver should report the signature as missing, not as invalid.
 
 A receiver with a trusted time source (e.g. GNSS or network time) should reject a stream whose Timestamp differs from its own time by more than a configurable window. A default window of 300 seconds is recommended. Such a receiver may also remember the hash $H$ of the streams accepted within the window, and reject a stream whose $H$ has already been seen: it is a replay. A receiver without a trusted time source cannot detect a replay and shall not report the stream as fresh.
 
