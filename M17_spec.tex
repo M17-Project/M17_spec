@@ -124,7 +124,7 @@ draw=black]
 	\vhEntry{2.0.12}{18 Nov 2026}{N1ADJ}{Fixed ASCII values for slash and dot in the Callsign Alphabet table.{\newline}Corrected N1ADJ callsign in the 2.0.0 entry.}
 	\vhEntry{2.1.0}{18 Nov 2026}{SP5WWP}{New stream hash (SHA-256 hash) and Authentication Frame.}
 	\vhEntry{2.1.1}{19 Nov 2026}{N1ADJ}{Defined the LSF TYPE and META fields once for both modes, and allowed META data in Packet Mode.}
-	\vhEntry{2.2.0}{8 Dec 2026}{N1ADJ|SP5WWP}{Editorial fixes and clarifications: preamble length, Packet and BERT section slips, Extended addresses, convolutional encoder state, Golay parity and decoding, LICH codeword order, callsign decoding, PRBS9 initial state, data type specifier encoding.{\newline}Receiver behavior: lost stream frames, reserved TYPE values, transmissions without an EoT marker.{\newline}BERT resynchronization uses a sliding 128-bit window and a threshold of 25 errors.{\newline}Physical layer: deviation reference and calibration, RRC filter response, transmitter tolerances, polarity.{\newline}Callsign encoding: invalid characters and over-long callsigns are rejected, lowercase is uppercased, and \texttt{@ALL} is the BROADCAST address. The example encoder and decoder handle \texttt{@ALL}.}
+	\vhEntry{2.2.0}{8 Dec 2026}{N1ADJ|SP5WWP}{Editorial fixes and clarifications: preamble length, Packet and BERT section slips, Extended addresses, convolutional encoder state, Golay parity and decoding, LICH codeword order, callsign decoding, PRBS9 initial state, data type specifier encoding.{\newline}Receiver behavior: lost stream frames, reserved TYPE values, transmissions without an EoT marker.{\newline}BERT resynchronization uses a sliding 128-bit window and a threshold of 25 errors.{\newline}Physical layer: deviation reference and calibration, RRC filter response, transmitter tolerances, polarity.{\newline}Callsign encoding: invalid characters and over-long callsigns are rejected, lowercase is uppercased, and \texttt{@ALL} is the BROADCAST address. The example encoder and decoder handle \texttt{@ALL}, and the example encoder rejects invalid input.}
 \end{versionhistory}
 
 \chapter{Licenses}
@@ -1927,7 +1927,7 @@ The BROADCAST address should only be used as a destination address. It means tha
 
 The Extended addresses can be used by applications for their own purposes and encoding/decoding algorithms for these addresses are left to the developer. The Reserved address is for future use.
 
-The following encoding and decoding examples written in C handle Standard addresses and the BROADCAST address (\texttt{@ALL}). They do not handle Extended addresses, or the rejection of invalid input.
+The following encoding and decoding examples written in C handle Standard addresses and the BROADCAST address (\texttt{@ALL}). They do not handle Extended addresses.
 
 \pagebreak
 
@@ -1944,7 +1944,8 @@ static int IsBroadcast(const char *callsign)
 	return 0 == *callsign;
 }
 
-void Encode(const char *callsign, uint8_t *pUChar)
+// returns 0, or -1 if the callsign cannot be encoded
+int Encode(const char *callsign, uint8_t *pUChar)
 {
 	uint64_t address = 0;	// the calculate address in host byte order
 
@@ -1954,21 +1955,23 @@ void Encode(const char *callsign, uint8_t *pUChar)
 	}
 	else if (pUChar && callsign && *callsign) // make sure we can return a non-zero address
 	{
-		const char *p = callsign;
-
-		// find the last char, but don't select more than 9 characters
-		while (*p++ && (p-callsign < 9)) ;
+		size_t len = strlen(callsign);
+		if (len > 9)
+			return -1; // too long
 
 		// process each char from the end to the beginning
-		for (p--; p>=callsign; p--)
+		for (size_t i = len; i-- > 0; )
 		{
-			unsigned val = 0; // the default value of the character
-			if      ('A' <= *p && *p <= 'Z') val = *p - 'A' + 1;
-			else if ('0' <= *p && *p <= '9') val = *p - '0' + 27;
-			else if ('-' == *p)              val = 37;
-			else if ('/' == *p)              val = 38;
-			else if ('.' == *p)              val = 39;
-			else if ('a' <= *p && *p <= 'z') val = *p - 'a' + 1;
+			const char c = callsign[i];
+			unsigned val;
+			if      ('A' <= c && c <= 'Z') val = c - 'A' + 1;
+			else if ('0' <= c && c <= '9') val = c - '0' + 27;
+			else if ('-' == c)             val = 37;
+			else if ('/' == c)             val = 38;
+			else if ('.' == c)             val = 39;
+			else if ('a' <= c && c <= 'z') val = c - 'a' + 1;
+			else if (' ' == c)             val = 0;
+			else return -1; // not in the alphabet
 
 			address = 40u * address + val; // increment and add
 		}
@@ -1979,6 +1982,7 @@ void Encode(const char *callsign, uint8_t *pUChar)
 		pUChar[i] = address & 0xffu;
 		address /= 0x100u;
 	}
+	return 0;
 }
 \end{lstlisting}
 
