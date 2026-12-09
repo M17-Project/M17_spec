@@ -124,6 +124,7 @@ draw=black]
 	\vhEntry{2.0.12}{18 Nov 2026}{N1ADJ}{Fixed ASCII values for slash and dot in the Callsign Alphabet table.{\newline}Corrected N1ADJ callsign in the 2.0.0 entry.}
 	\vhEntry{2.1.0}{18 Nov 2026}{SP5WWP}{New stream hash (SHA-256 hash) and Authentication Frame.}
 	\vhEntry{2.1.1}{19 Nov 2026}{N1ADJ}{Defined the LSF TYPE and META fields once for both modes, and allowed META data in Packet Mode.}
+	\vhEntry{2.2.0}{9 Dec 2026}{N1ADJ|SP5WWP}{Editorial fixes and clarifications.{\newline}Receiver behavior for lost frames, reserved TYPE values and a missing EoT.{\newline}BERT resynchronization process.{\newline}Physical layer: deviation, RRC filter response, tolerances and polarity.{\newline}Callsign encoding: input validation, broadcast and hash addresses.}
 \end{versionhistory}
 
 \chapter{Licenses}
@@ -259,6 +260,7 @@ is sent first. For example, the four dibits contained in the byte \texttt{0xB4} 
 \end{table}
 
 \section{4FSK Generation}
+\label{sec:4fsk_generation}
 
 \begin{center}
 	\begin{figure}[H]
@@ -286,9 +288,13 @@ Upsampling by a factor of 10 is recommended (48000 samples/s).
 
 The root-raised-cosine filter should span at least 8 symbols (81 taps at the recommended upsample rate).
 
+The deviations in Table~\ref{tab:dibit_symbol_mapping} are those at the symbol centers after an ideal receive RRC filter. A transmitter is calibrated with the repeating symbol pattern +3, +3, -3, -3, which produces a 1.2~kHz tone of peak deviation 3394~Hz ($2400\sqrt{2}$) $\pm$5\%. The repeating pattern +1, +1, -1, -1 shall produce the same tone with a peak deviation of 1131~Hz ($800\sqrt{2}$) $\pm$5\%. Both are measured with a frequency demodulator without de-emphasis.
+
+The magnitude response of the transmit and receive RRC filters, normalized to its value at 0~Hz, shall deviate by no more than 0.5~dB from the ideal RRC response ($\alpha = 0.5$, 4800 symbols/s) at any frequency from 0 to 2.4~kHz. From 4.8~kHz up to the Nyquist frequency, the response shall be at least 40~dB below its value at 0~Hz. Between 2.4 and 4.8~kHz the response is not constrained.
+
 \section{Transmission}
 
-A complete transmission shall consist of a Preamble, a Synchronization Burst, Payload, and an End of Transmission marker.
+A complete transmission shall consist of a Preamble, a Synchronization Burst, Payload, and an End of Transmission marker. A receiver shall not require the End of Transmission marker to deliver what it has received.
 
 \begin{table}[H]
 	\centering
@@ -298,9 +304,9 @@ A complete transmission shall consist of a Preamble, a Synchronization Burst, Pa
 		hlines,
 	}
 		PREAMBLE & SYNC BURST & PAYLOAD & EoT \\
-		384 bits & 16 bits & multiples of 2 bits & 384 bits \\
-		192 symbols & 8 symbols & multiples of 1 symbol & 192 symbols \\
-		40 ms & & & 40 ms \\
+		$\geq$ 384 bits & 16 bits & multiples of 2 bits & 384 bits \\
+		$\geq$ 192 symbols & 8 symbols & multiples of 1 symbol & 192 symbols \\
+		$\geq$ 40 ms & & & 40 ms \\
 	\end{tblr}
 	\caption{Physical Layer Transmission Structure}
 \end{table}
@@ -318,7 +324,7 @@ Transmissions may include more than one synchronization burst followed by a payl
 
 \subsection{Preamble}
 
-Every transmission shall start with a preamble, which shall consist of 40 ms (192 symbols) of alternating outer symbols (+3, -3) or (-3, +3), see \autoref{sec:sync_burst} for details. To ensure a zero crossing prior to a synchronization burst, the last symbol transmitted within the preamble shall be opposite the first symbol transmitted in the synchronization burst.
+Every transmission shall start with a preamble, which shall consist of at least 40 ms (192 symbols) of alternating outer symbols (+3, -3) or (-3, +3), see \autoref{sec:sync_burst} for details. To ensure a zero crossing prior to a synchronization burst, the last symbol transmitted within the preamble shall be opposite the first symbol transmitted in the synchronization burst.
 
 \subsection{Synchronization Burst}
 
@@ -350,6 +356,17 @@ Every transmission ends with an End of Transmission (EoT) marker, a distinct sym
 Carrier-sense Multiple Access (CSMA) may be used to minimize collisions on a shared radio frequency by having the sender ensure the frequency is clear before transmitting. Higher layers (Data Link and Application) may require the use of CSMA, and may specify parameters other than the defaults.
 
 \href{https://en.wikipedia.org/wiki/Carrier-sense_multiple_access}{P-persistent} access is used with a default probability of p = 0.25 and default slot time of 40 ms.
+
+\section{Tolerances and Polarity}
+
+A transmitter shall meet the following tolerances:
+\begin{itemize}
+	\item carrier frequency: within $\pm$1~kHz of the nominal frequency,
+	\item symbol rate: 4800 symbols/s $\pm$100~ppm,
+	\item deviation: $\pm$5\%, measured as in \autoref{sec:4fsk_generation}.
+\end{itemize}
+
+The polarity is fixed: positive symbols (+1, +3) are positive frequency deviations, on transmit and on receive (Table~\ref{tab:dibit_symbol_mapping}). An implementation whose hardware inverts the baseband signal shall compensate for it, with a setting fixed at build time or determined from the hardware. A receiver cannot detect the polarity from the signal: inverting it turns the LSF Sync Burst into the Stream Sync Burst, and the Packet Sync Burst into the BERT Sync Burst.
 
 \section{Physical Layer Flow Summary}
 
@@ -636,6 +653,8 @@ application.
 
 Following the LSF, one or more Stream Frames may be sent.
 
+A receiver ends a stream at the frame whose Frame Number has its most significant bit set, when it receives a new LSF, or when no stream frame has been received for 6 consecutive frame periods (240 ms, the length of one superframe), counted from the last frame received. A frame counts as received when its Stream Sync Burst is detected, even if its contents cannot be decoded. If a stream frame arrives before the stream times out, the stream continues, and its Frame Number shows how many frames were missed.
+
 \begin{table}[H]
 	\centering
 	\begin{tblr}{
@@ -698,7 +717,7 @@ The 40-bit chunks start from the beginning of the LSF.
 
 \paragraph{LICH Contents ECC/FEC}
 
-The 48-bit LICH Contents is partitioned into 4 12-bit parts and encoded using Golay (24, 12) code. This produces 96 encoded Type 2 bits that are fed into the Frame Combiner.
+The 48-bit LICH Contents is partitioned into 4 12-bit parts and encoded using Golay (24, 12) code. The most significant 12 bits form the first codeword, which is sent first, and so on; each codeword is sent most significant bit first. This produces 96 encoded Type 2 bits that are fed into the Frame Combiner.
 
 \paragraph{Stream Contents}
 
@@ -921,7 +940,7 @@ Data starting with the first byte of the Packet Data, and  ending with 2 compute
 
 The Packet Frame Counter is reset to zero at the start of Packet Mode. For each Packet Frame where there is at least 1 byte remaining in the Packet Data after removing a 25-byte chunk, the EOF metadata bit is set to zero, the Packet Frame Counter value is inserted into the Packet Frame/Byte Counter metadata field, and the Packet Frame Counter is incremented afterwards.
 
-When there are no bytes remaining in the Packet Data after removing a 25-byte (or less) chunk, the EOF bit is set to one, the Packet Byte Counter is set to the number of valid bytes present in the current frame (1 to 25) and both fields are concatenated into the Packet Frame/Byte Counter metadata field. This results in a minimum of 1 to a maximum of 33 Packet Frames per transmission. Packet Mode is ended with an End of Transmission frame.
+When there are no bytes remaining in the Packet Data after removing a 25-byte (or less) chunk, the EOF bit is set to one, the Packet Byte Counter is set to the number of valid bytes present in the current frame (1 to 25) and both fields are concatenated into the Packet Frame/Byte Counter metadata field. This results in a minimum of 1 to a maximum of 33 Packet Frames per transmission. Packet Mode is ended with an End of Transmission frame. A packet whose last frame (EOF bit set) has been received and whose CRC is correct is complete, whether or not the End of Transmission marker is received.
 
 \begin{table}[H]
 	\centering
@@ -994,7 +1013,7 @@ Within the Physical Layer, the 368 Type 4 bits are randomized and combined with 
 			\begin{tikzpicture}
 				\node (phy) [rectangle,fill=black!20] {Physical Layer};
 				\node (rand) [rectangle,draw,below of=phy,fill=white,yshift=1.5cm] {randomizer};
-				\node (pps) [rectangle,draw,below of=rand,fill=white,yshift=1cm] {prepend Stream Sync Burst};
+				\node (pps) [rectangle,draw,below of=rand,fill=white,yshift=1cm] {prepend Packet Sync Burst};
 				\node (plc) [rectangle,draw,below of=pps,fill=white] {Physical Layer Continues...};
 				\draw [-latex](rand) -- (pps);
 				\draw [-latex](pps) -- node [midway,fill=black!20] {384-bit Frame} (plc);
@@ -1036,7 +1055,7 @@ The primary purpose of defining a bit error rate testing standard for M17 is to 
 		}
 		PREAMBLE & BERT Sync Burst & BERT Frame  & ••• & BERT Sync Burst & BERT Frame & EoT \\
 	\end{tblr}
-	\caption{Packet Mode}
+	\caption{BERT Mode}
 \end{table}
 
 \subsection{BERT Frames}
@@ -1065,7 +1084,7 @@ Total: 197 Type 1 bits
 
 \paragraph{BERT Contents ECC/FEC}
 
-The 197 Type 1 bits of the Packet Contents along with 4 flush bits are convolutionally coded using a rate 1/2 coder with constraint K=5. 201 bits total are encoded resulting in 402 Type 2 bits.
+The 197 Type 1 bits of the BERT Contents along with 4 flush bits are convolutionally coded using a rate 1/2 coder with constraint K=5. 201 bits total are encoded resulting in 402 Type 2 bits.
 
 These bits are $P_2$ punctured to generate 369 bits, the last of which is discarded, resulting in 368 Type 3 bits.
 
@@ -1259,7 +1278,15 @@ The meaning of the Encryption Subtype depends on the Encryption Type. When the E
 	\label{tab:lsf_type_usage}
 \end{table}
 
-Reserved bits shall be set to zero by the transmitter and ignored by the receiver.
+Reserved bits shall be set to zero by the transmitter and ignored by the receiver. They are never a reason to discard a transmission.
+
+Reserved \emph{values} of defined fields are handled as follows:
+\begin{itemize}
+	\item A receiver shall not play a stream as voice unless its Data Type is Voice or Voice+Data and the receiver supports the stream's Encryption Type and key length. A reserved Encryption Type or key length counts as unsupported. In a Voice+Data stream only the first 64 bits of each frame's payload are voice (Codec~2 at 1600 bit/s). A receiver that does not play a stream may still display its LSF.
+	\item A receiver shall not deliver the payload of a stream whose Encryption Type or key length it does not support as if it were unencrypted. Repeaters, gateways and reflectors may forward such a stream unchanged, but shall not change its Encryption Type.
+	\item When the Encryption Type is Scrambler or AES, the META field is not parsed as a META type. A receiver shall ignore the META field when the META type is reserved. An ignored META field does not stop reception.
+	\item A receiver shall discard a Packet Mode transmission whose Encryption Type is not None.
+\end{itemize}
 
 \subsubsection{Channel Access Number}
 
@@ -1593,6 +1620,10 @@ The timestamp occupies the most significant 32 bits of the counter, followed by 
 
 Stream Frames will contain chunked LSF contents (in the LICH field). The Stream Contents will include the incrementing 16-bit Frame Number, and 128 bits of data (unencrypted or encrypted).
 
+\subsection{Lost Frames}
+
+A receiver may replace a lost or uncorrectable voice frame with substitute audio, for example by repeating or fading out the previous frame, or by playing silence. This is often called packet loss concealment. Substitution applies only to voice payloads; in a Voice+Data stream, only to its voice half. A receiver shall not present a substitute frame as a received frame (e.g.\ to a relay, recorder or data consumer), and shall not start a stream from a frame it could not decode.
+
 \subsection{Digital Signatures}
 \label{sec:digital_signatures}
 M17 protocol provides a stream authentication method through the Elliptic Curve Digital Signature Algorithm (ECDSA, FIPS 186-5) with SHA-256 (FIPS 180-4) as the hash function. The curve used is $secp256r1$ (NIST P-256). Signature availability is signalled with the Signed Stream bit in the TYPE field. A signed stream ends with one Authentication Frame and 4 frames carrying the signature, so signature use reduces the maximum length of the stream by 5 frames.
@@ -1657,6 +1688,8 @@ At the receiver-side, $H$ is computed from the received stream frames and the Au
 \begin{quote}
 	\textbf{NOTE} The verification process will work if and only if all the data is received successfully (without transmission errors or dropped frames).
 \end{quote}
+
+If the stream ends before all 4 frames carrying the signature have been received, the receiver should report the signature as missing, not as invalid.
 
 A receiver with a trusted time source (e.g. GNSS or network time) should reject a stream whose Timestamp differs from its own time by more than a configurable window. A default window of 300 seconds is recommended. Such a receiver may also remember the hash $H$ of the streams accepted within the window, and reject a stream whose $H$ has already been seen: it is a replay. A receiver without a trusted time source cannot detect a replay and shall not report the stream as fresh.
 
@@ -1756,6 +1789,27 @@ Packets are sent using Packet Mode.
 
 Packets are composed of a 1..n byte data type specifier and up to $823-n$ bytes of payload data. The data type specifier is a variable-length encoding using the same format as UTF-8. The data type specifier must be between $0$ and $2^{21}-1$ which will occupy between 1 and 4 bytes when encoded. Values from 0 to 127 are identical to their encoded form.
 
+The UTF-8 bit layout applies to every value from $0$ to $2^{21}-1$, including values that UTF-8 itself excludes (\texttt{0xD800} to \texttt{0xDFFF} and above \texttt{0x10FFFF}). The shortest form shall be used, and a receiver shall treat a longer (overlong) form, or any other byte sequence that does not follow this layout (for example, a missing or unexpected continuation byte), as invalid. Table~\ref{tab:data_type_specifier_examples} gives examples.
+
+\begin{table}[H]
+	\centering
+	\begin{tblr}{ll}
+		\hline
+		Value & Encoded bytes \\
+		\hline
+		\texttt{0x7F} & \texttt{7F} \\
+		\texttt{0x80} & \texttt{C2 80} \\
+		\texttt{0x7FF} & \texttt{DF BF} \\
+		\texttt{0x800} & \texttt{E0 A0 80} \\
+		\texttt{0xFFFF} & \texttt{EF BF BF} \\
+		\texttt{0x10000} & \texttt{F0 90 80 80} \\
+		\texttt{0x1FFFFF} & \texttt{F7 BF BF BF} \\
+		\hline[2px]
+	\end{tblr}
+	\caption{Data Type Specifier Encoding Examples}
+	\label{tab:data_type_specifier_examples}
+\end{table}
+
 The data type specifier can also be used as a protocol specifier. Table~\ref{tab:reserved_packet_protocols} lists the reserved protocol identifiers.
 
 \begin{table}[H]
@@ -1801,7 +1855,7 @@ In order to define how encoding and decoding are done, here are 40 characters us
 		\hline
 		Value & Character & Name & ASCII & Note \\
 		\hline
-		0 & '\texttt{~}' & Space  & \texttt{0x20} & Also, any invalid character \\
+		0 & '\texttt{~}' & Space  & \texttt{0x20} & \\
 		1 - 26 & '\texttt{A}' - '\texttt{Z}' & Letter & \texttt{0x41} - \texttt{0x5A} & Uppercase \\
 		27 - 36 & '\texttt{0}' - '\texttt{9}' & Digit & \texttt{0x30} - \texttt{0x39} & Decimal \\
 		37 & '\texttt{-}' & Hyphen & \texttt{0x2D} & Dash \\
@@ -1820,15 +1874,19 @@ Here are some facts and rules about the encoding an address from a callsign:
 	\item
 		A callsign is encoded backwards, from the last character to the first character. This means that the first character of the callsign is in the least significant bits of the address, while the last character is encode into the most significant bits of the address.
 	\item
-		Since the space character has a value of zero, trailing spaces will not affect the encoded value. For example the calculated address of \texttt{'ABC'} is the same as \texttt{'ABC~'}, or \texttt{'ABC~~~~~~'}. A callsign containing just one or more space characters encodes to an address of zero, and this address is reserved.
+		Since the space character has a value of zero, trailing spaces will not affect the encoded value. For example the calculated address of \texttt{'ABC'} is the same as \texttt{'ABC~'}, or \texttt{'ABC~~~~~~'}. A callsign containing only space characters would encode to an address of zero, which is reserved, so an encoder rejects it. A decoder does not produce trailing spaces: decoding ends when the remaining value is zero.
 	\item
 		If an uncoded address represents an amateur radio callsign it should be left-justified. That means that the first character will always be a digit or letter.
 	\item
 		Over 262 trillion address can be encoded from \texttt{0x1} (\texttt{A}) to \texttt{0xEE6B27FFFFFF} (\texttt{.........}) and only a fraction of these callsign actually look like an amateur radio callsign. Those encodable base-40 text strings that don't look like an amateur radio callsign can be used by applications for triggering events and features that their programs offer.
 	\item
-		Using this scheme, there are over 19 trillion 48-bit addresses that can't be encoded by nine characters from the above table. Only one of these non-encodable addresses ($2^{48}-1$) has a specified use.
+		Using this scheme, there are over 19 trillion 48-bit addresses that can't be encoded by nine characters from the above table. Of these, only the BROADCAST address ($2^{48}-1$) and the hash addresses have a specified use.
 	\item
 		After the base-40 value is calculated, the final 6-byte address is the big endian encoded representation of the base-40 value. This is also called network byte order.
+	\item
+		An encoder shall convert lowercase letters to uppercase, and shall reject a Standard callsign that contains a character not in the alphabet, is longer than nine characters, or has no character other than space.
+	\item
+		The string \texttt{@ALL} encodes to the BROADCAST address. A \texttt{\#} followed by up to eight characters is a hash address: the characters after the \texttt{\#} are encoded as a Standard callsign, under the rules above, and $40^9$ is added, giving an address from \texttt{0xEE6B28000001} to \texttt{0xF46108FFFFFF}. A decoder returns a hash address as \texttt{\#} followed by the decoded characters. Text forms for the other Extended addresses are left to applications. They shall not be the same as \texttt{@ALL} or as any Standard callsign, and shall not start with \texttt{\#}.
 \end{itemize}
 
 As an example, the address of \texttt{AB1CD} would be calculated as:
@@ -1857,7 +1915,11 @@ Because $40^{9}$ is less than $2^{48}$, there are some 48-bit addresses that can
 		\hline
 		{\texttt{0x000000000001} \\ \texttt{0xEE6B27FFFFFF}} & Standard & \textasciitilde{}262 trillion & "\texttt{A}" to "\texttt{.........}" \\
 		\hline
-		{\texttt{0xEE6B28000000} \\ \texttt{0xFFFFFFFFFFFE}} & Extended & \textasciitilde{}19 trillion & for application use \\
+		\texttt{0xEE6B28000000} & Reserved & \texttt{1} & For future use \\
+		\hline
+		{\texttt{0xEE6B28000001} \\ \texttt{0xF46108FFFFFF}} & Extended (hash) & \textasciitilde{}6.6 trillion & "\texttt{\#A}" to "\texttt{\#........}" \\
+		\hline
+		{\texttt{0xF46109000000} \\ \texttt{0xFFFFFFFFFFFE}} & Extended & \textasciitilde{}12.8 trillion & for application use \\
 		\hline
 		\texttt{0xFFFFFFFFFFFF} & BROADCAST & \texttt{1} & valid only for a destination \\
 		\hline[2pt]
@@ -1867,46 +1929,81 @@ Because $40^{9}$ is less than $2^{48}$, there are some 48-bit addresses that can
 
 The BROADCAST address should only be used as a destination address. It means that the M17 stream or packet is intended for any capable M17 receivers.
 
-The Reserved addresses can be used by applications for their own purposes and encoding/decoding algorithms for these addresses are left to the developer.
+A hash address shall not be used as a source address.
 
-For Standard addresses, the following encoding and decoding examples written in C will not treat the BROADCAST address. This is an implementation detail left to the developers.
+The Extended addresses other than hash addresses can be used by applications for their own purposes and encoding/decoding algorithms for these addresses are left to the developer. The Reserved addresses are for future use.
+
+The following encoding and decoding examples written in C handle Standard addresses, the BROADCAST address (\texttt{@ALL}) and hash addresses. They do not handle the other Extended addresses.
 
 \pagebreak
 
 \section{Encoder Example}
 
 \begin{lstlisting}[language=C,numbers=none]
-void Encode(const char *callsign, uint8_t *pUChar)
+// is the callsign "@ALL", in any case?
+static int IsBroadcast(const char *callsign)
 {
-	uint64_t address = 0;	// the calculate address in host byte order
+	const char *all = "@ALL";
+	for (; *all; callsign++, all++)
+		if (toupper((unsigned char)*callsign) != *all)
+			return 0;
+	return 0 == *callsign;
+}
 
-	if (pUChar && callsign && *callsign) // make sure we can return a non-zero address
+// the base-40 value of up to max characters, or 0 if they cannot be encoded
+static uint64_t Base40(const char *s, size_t max)
+{
+	size_t len = strlen(s);
+	if (len > max)
+		return 0; // too long
+
+	uint64_t value = 0;
+	// process each char from the end to the beginning
+	for (size_t i = len; i-- > 0; )
 	{
-		const char *p = callsign;
+		const char c = s[i];
+		unsigned val;
+		if      ('A' <= c && c <= 'Z') val = c - 'A' + 1;
+		else if ('0' <= c && c <= '9') val = c - '0' + 27;
+		else if ('-' == c)             val = 37;
+		else if ('/' == c)             val = 38;
+		else if ('.' == c)             val = 39;
+		else if ('a' <= c && c <= 'z') val = c - 'a' + 1;
+		else if (' ' == c)             val = 0;
+		else return 0; // not in the alphabet
 
-		// find the last char, but don't select more than 9 characters
-		while (*p++ && (p-callsign < 9)) ;
-
-		// process each char from the end to the beginning
-		for (p--; p>=callsign; p--)
-		{
-			unsigned val = 0; // the default value of the character
-			if      ('A' <= *p && *p <= 'Z') val = *p - 'A' + 1;
-			else if ('0' <= *p && *p <= '9') val = *p - '0' + 27;
-			else if ('-' == *p)              val = 37;
-			else if ('/' == *p)              val = 38;
-			else if ('.' == *p)              val = 39;
-			else if ('a' <= *p && *p <= 'z') val = *p - 'a' + 1;
-
-			address = 40u * address + val; // increment and add
-		}
+		value = 40u * value + val; // increment and add
 	}
+	return value; // 0 if empty or all spaces
+}
+
+// returns 0, or -1 if the callsign cannot be encoded
+int Encode(const char *callsign, uint8_t *pUChar)
+{
+	if (NULL == callsign || NULL == pUChar)
+		return -1;
+
+	uint64_t address;	// the address in host byte order
+	if (IsBroadcast(callsign))
+		address = 0xffffffffffffu; // the BROADCAST address
+	else if ('#' == *callsign) // a hash address
+	{
+		address = Base40(callsign + 1, 8);
+		if (address)
+			address += 0xee6b28000000u; // 40^9
+	}
+	else
+		address = Base40(callsign, 9);
+
+	if (0 == address)
+		return -1; // empty, blank, too long or not in the alphabet
 
 	for (int i=5; i>=0; i--) // put it in network byte order
 	{
 		pUChar[i] = address & 0xffu;
 		address /= 0x100u;
 	}
+	return 0;
 }
 \end{lstlisting}
 
@@ -1918,7 +2015,7 @@ void Encode(const char *callsign, uint8_t *pUChar)
 char *Decode(const uint8_t* pUChar)
 {
 	static char cs[10];	  // this is the return value
-	memset(cs, NULL, 10); // initialize it to nothing
+	memset(cs, 0, 10); // initialize it to nothing
 
 	if (NULL == pUChar) // nothing in, nothing out
 		return cs;
@@ -1928,13 +2025,26 @@ char *Decode(const uint8_t* pUChar)
 	for (int i=0; i<6; i++)
 		address = address * 0x100u + pUChar[i];
 
-	if (address >= 0xee6b28000000u) // is it in the undecodable range?
+	if (0xffffffffffffu == address) // the BROADCAST address
+	{
+		strcpy(cs, "@ALL");
+		return cs;
+	}
+
+	// the Reserved address 40^9, or the other Extended addresses?
+	if (0xee6b28000000u == address || address >= 0xf46109000000u)
 		return cs; // practical applications will do something here
 
 	// the M17 alphabet, ordered by value
 	const char *m17chars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/.";
 
 	unsigned i = 0; // index for the current character
+
+	if (address > 0xee6b28000000u) // a hash address
+	{
+		cs[i++] = '#';
+		address -= 0xee6b28000000u; // 40^9
+	}
 
 	while (address)
 	{
@@ -1947,7 +2057,7 @@ char *Decode(const uint8_t* pUChar)
 }
 \end{lstlisting}
 
-For an example of how to encode and decode BROADCAST, or how to use part of the Extended address space,
+For an example of how to use part of the Extended address space,
 see \href{https://github.com/M17-Project/libm17}{https://github.com/M17-Project/libm17}.
 
 \chapter{Randomizer Sequence}
@@ -1992,7 +2102,10 @@ see \href{https://github.com/M17-Project/libm17}{https://github.com/M17-Project/
 \chapter{Convolutional Encoder} \label{convolutional_encoder}
 
 The convolutional code shall encode the input bit sequence after
-appending 4 tail bits at the end of the sequence. Rate of the coder is
+appending 4 tail bits at the end of the sequence. Each frame's sequence is
+encoded separately: the encoder's shift register shall hold all zeros before
+the first bit, and the 4 tail bits (called flush bits in the Data Link Layer)
+shall be zero, which returns the encoder to the all-zero state. Rate of the coder is
 R=½ with constraint length K=5. The encoder diagram and generating
 polynomials are shown below.
 
@@ -2012,7 +2125,9 @@ The output from the encoder must be read alternately.
 
 \chapter{Golay Encoder}
 
-The extended Golay(24,12) encoder uses generating polynomial \emph{g(x)} given below to generate the 11 check bits. The check bits and an additional parity bit are appended to the 12 bit data, resulting in a 24 bit codeword. The resulting code is systematic, meaning that the input data (message) is embedded in the codeword.
+The extended Golay(24,12) encoder uses generating polynomial \emph{g(x)} given below to generate the 11 check bits. The check bits and an additional even parity bit are appended to the 12 bit data, resulting in a 24 bit codeword with an even number of ones. The resulting code is systematic, meaning that the input data (message) is embedded in the codeword.
+
+With hard-decision input, the code corrects up to 3 bit errors in a codeword and detects 4. A decoder should report a word that is equally close to more than one codeword, rather than return one of them.
 
 $g(x) = x^{11} + x^{10} + x^6 + x^5 + x^4 + x^2 + 1$
 
@@ -2360,7 +2475,7 @@ The reason for this is that it allows for easier synchronization. This is equiva
 	};
 \end{lstlisting}
 
-The PRBS9 SHOULD be initialized with a state of 1.
+The PRBS9 SHOULD be initialized with cell 1 set to 1 and cells 2--9 set to 0. The first 32 output bits are then \texttt{0000 1000 1100 0010 0111 0010 1010 1100} (\texttt{0x08C272AC}).
 
 \section{PRBS Receiver}
 
@@ -2440,7 +2555,7 @@ After synchronization, BERT mode switches to error-counting mode, where the rece
 
 \subsection{Resynchronization}
 
-The receiver must keep track of the number of bit errors over a period of 128 bits. If more than 18 bit errors occur, the synchronization process starts anew. This is necessary in the case of missed frames or other serious synchronization issues.
+The receiver shall count the bit errors among the last 128 bits compared since synchronization (a sliding window, updated with each bit). When this count reaches 25, the synchronization process starts anew. This is necessary in the case of missed frames or other serious synchronization issues.
 
 Bits received and errors which occur during resynchronization are not counted towards the bit error rate.
 
